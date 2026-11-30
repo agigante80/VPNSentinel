@@ -39,4 +39,4 @@ vulture>=2.16
 
 # YAML parsing (used by tests/unit/test_release_workflow_guards.py to parse GitHub
 # Actions workflow YAML structurally rather than by regex/hand-rolled parsing)
-PyYAML>=6.0.3
+PyYAML>=6.0.4
