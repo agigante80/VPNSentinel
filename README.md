@@ -935,7 +935,7 @@ Contributions are welcome! Please follow these guidelines:
 ### Development Workflow
 
 1. **Fork** the repository
-2. **Create** a feature branch: `git checkout -b feature/my-feature`
+2. **Create** a feature branch from `develop`: `git checkout -b feature/my-feature origin/develop`
 3. **Make** your changes
 4. **Test** thoroughly: `./tests/run_tests.sh --all`
 5. **Commit** with clear messages
