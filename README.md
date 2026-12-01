@@ -940,7 +940,9 @@ Contributions are welcome! Please follow these guidelines:
 4. **Test** thoroughly: `./tests/run_tests.sh --all`
 5. **Commit** with clear messages
 6. **Push** to your fork
-7. **Submit** a pull request
+7. **Submit** a pull request targeting `develop`
+
+The CodeRabbit app reviews pull requests in an advisory role; its status is not a required check. The rules it applies are in [docs/REVIEW_GUIDELINES.md](docs/REVIEW_GUIDELINES.md).
 
 ### Coding Standards
 
