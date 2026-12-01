@@ -935,7 +935,9 @@ Contributions are welcome! Please follow these guidelines:
 ### Development Workflow
 
 1. **Fork** the repository
-2. **Create** a feature branch from `develop`: `git checkout -b feature/my-feature origin/develop`
+2. **Create** a feature branch from upstream `develop` (a fork may copy only `main`):
+   `git remote add upstream https://github.com/agigante80/VPNSentinel.git`,
+   `git fetch upstream develop`, then `git checkout -b feature/my-feature upstream/develop`
 3. **Make** your changes
 4. **Test** thoroughly: `./tests/run_tests.sh --all`
 5. **Commit** with clear messages

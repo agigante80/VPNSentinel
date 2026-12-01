@@ -80,4 +80,7 @@ knowledge_base:
   code_guidelines:
     enabled: true
     filePatterns:
-      - "docs/REVIEW_GUIDELINES.md"
+      # Object form: a plain string entry would scope the rules to docs/ only (CodeRabbit scopes a
+      # guideline file to its own directory). applyTo "**" makes them govern every reviewed file.
+      - files: "docs/REVIEW_GUIDELINES.md"
+        applyTo: "**"
