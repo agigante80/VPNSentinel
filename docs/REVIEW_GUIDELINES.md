@@ -32,7 +32,7 @@ CodeRabbit reviews in an advisory role: its status is not a required check and i
 
 - **External HTTP calls need retry and a fallback.** One provider failing must not break the flow.
   Geolocation uses a three-provider cascade and degrades to `"Unknown"`. Lives in
-  `src/vpn_sentinel/common/network.py`.
+  `src/vpn_sentinel/common/geolocation.py`.
 - **Telegram messages must not burst.** Reuse `send_telegram_message` (bounded 429 retry) and
   `notify_clients_silent` (one batched, chunked message per sweep) rather than adding a new send
   path. Lives in `src/vpn_sentinel/common/telegram.py`.
