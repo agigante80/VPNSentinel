@@ -22,8 +22,10 @@ CodeRabbit reviews in an advisory role: its status is not a required check and i
 
 - **Derive route paths from `API_PATH`, never a hardcoded `/api/v1`.** The prefix comes from
   `VPN_SENTINEL_API_PATH` and must match on the client and the server. The local test stack runs on
-  `/test/v1`, so a hardcoded path passes unit tests and then fails `bin/local-env verify`. See
-  `src/vpn_sentinel/common/api_routes.py` and `src/vpn_sentinel/common/payload.py`.
+  `/test/v1`, so a hardcoded path passes unit tests and then fails `bin/local-env verify`. On the
+  server, `src/vpn_sentinel/common/api_routes.py` builds `API_PATH` from the variable. On the client,
+  `src/vpn_sentinel/common/payload.py` reads `VPN_SENTINEL_API_PATH` from the environment directly
+  and does not use `API_PATH`.
 - **A new route module is imported in `src/vpn_sentinel/server/__main__.py`.** Handlers register by
   import side effect, so a module that is not imported is dead. Add its handler names to
   `.vulture_allowlist.py`, because static analysis sees them as unused.
@@ -31,8 +33,10 @@ CodeRabbit reviews in an advisory role: its status is not a required check and i
 ## External calls and notifications
 
 - **External HTTP calls need retry and a fallback.** One provider failing must not break the flow.
-  Geolocation uses a three-provider cascade and degrades to `"Unknown"`. Lives in
-  `src/vpn_sentinel/common/geolocation.py`.
+  Geolocation uses a three-provider cascade; when every provider fails,
+  `src/vpn_sentinel/common/geolocation.py` returns an empty dict, never `"Unknown"`. The caller turns
+  the gap into a display value: `src/vpn_sentinel/client/__main__.py` defaults each missing field to
+  `"Unknown"`.
 - **Telegram messages must not burst.** Reuse `send_telegram_message` (bounded 429 retry) and
   `notify_clients_silent` (one batched, chunked message per sweep) rather than adding a new send
   path. Lives in `src/vpn_sentinel/common/telegram.py`.
