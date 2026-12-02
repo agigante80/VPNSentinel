@@ -151,6 +151,33 @@ def sanitize_client_id(client_id):
 
 ## Secret Management
 
+### CI Secrets
+
+The release credentials CI uses are kept in three protected GitHub Environments, never at
+repository scope (issue #155). Any user with write access can read a repository-scoped secret
+through a workflow pushed on any branch, and log masking does not stop a workflow from sending the
+value elsewhere. An environment secret reaches only a job that names the environment, and GitHub
+refuses to start that job when the run's ref is not in the environment's deployment policy.
+
+| Environment | Deployment policy | Job | Secrets |
+|---|---|---|---|
+| `release` | branch `develop`, tags `v*` | `docker-publish` | `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` (Read and Write) |
+| `release-tags` | tags `v*` | `update-dockerhub-descriptions` | `DOCKERHUB_USERNAME`, `DOCKERHUB_DESCRIPTION_TOKEN` (Read, Write and Delete) |
+| `auto-release` | branch `main` | `auto-release` | `ACTIONS_PUSH_TOKEN` (fine-grained PAT, see ADR 0003) |
+
+The delete-capable Docker Hub token is separate so that only a release tag run can read it. The
+job token in `ci-cd.yml` is read-only by default: `docker-publish` adds `packages: write` and
+`security-scan` adds `security-events: write`, nothing else. Unit guards in
+`tests/unit/test_release_workflow_guards.py` fail if a job in `ci-cd.yml` or `auto-release.yml`
+reads one of these secrets without its environment, or if a write scope is added to the
+`ci-cd.yml` job token. They do not read other workflow files.
+
+A `pull_request_target` workflow runs on the pull request's base branch (`develop` passes the
+`release` policy) and an `issue_comment` workflow runs on the default branch (`main` passes
+`auto-release`), in both cases with code an outsider can influence. No such workflow may name
+these environments; nothing enforces that automatically, so check it when reviewing a new
+workflow.
+
 ### Environment Variables
 
 **Critical Secrets**:

@@ -5,7 +5,7 @@ behaviour we assert INVARIANTS over the workflow's DEFINITION, parsed with PyYAM
 hand-rolled parser, never regex alone for structure), so a PR that quietly weakens the lane
 fails CI instead of failing in production.
 
-Seven invariants, each mapped to a documented gotcha in this repo:
+Eight invariants, each mapped to a documented gotcha in this repo:
   1. checkout authenticates with secrets.ACTIONS_PUSH_TOKEN, not GITHUB_TOKEN
      (a tag pushed with GITHUB_TOKEN does not trigger tag-based workflows)
   2. checkout sets fetch-depth: 0 and fetch-tags: true
@@ -24,6 +24,10 @@ Seven invariants, each mapped to a documented gotcha in this repo:
      ANDed, with no `||` (the `branches: [main]` filter matches a branch by name only,
      so on its own it also admits a pull_request run from another repository's branch
      called main, and this job holds ACTIONS_PUSH_TOKEN)
+  8. every job that reads a release secret names the protected GitHub Environment that
+     holds it (issue #155): the secrets live in environments, not at repository scope, and
+     a job that names no environment silently gets an empty value. The same pure function
+     also guards ci-cd.yml, registered in both registries.
 
 Every guard below is mutation-tested (Part 3): each invariant has a fixture with that
 invariant broken, and the test proves the SPECIFIC guard rejects it. A guard never observed
@@ -40,6 +44,8 @@ This file also carries one guard over a second workflow, .github/workflows/ci-cd
 docker/build-push-action step with push: true - not by job or step name, so a rename
 or a newly added publishing step stays covered) must carry both sbom: true and
 provenance: mode=max. Nothing else stops someone quietly deleting those two lines.
+Two more ci-cd.yml guards (issue #155): the release-secret environment guard (invariant 8
+above) and a least-privilege check on the job-token `permissions:` blocks.
 It uses its own guard registry (CI_CD_GUARDS) and its own parsed fixture (CI_CD_REAL),
 kept separate from the auto-release ones above: the two workflows have unrelated job
 shapes, so running the auto-release guards against ci-cd.yml (or vice versa) would
@@ -276,6 +282,97 @@ def compose_validation_step_is_strict(workflow):
     )
 
 
+# --- Invariant 8, both workflows (issue #155) ----------------------------------------
+# Which protected GitHub Environment may hold each release secret. ADR 0003 and issue #155
+# explain the split: the delete-capable Docker Hub token is readable only by a v* tag run
+# (release-tags), the push token by develop and v* tag runs (release), the PAT only by the
+# main-branch release lane (auto-release).
+SECRET_ENVIRONMENTS = {
+    "DOCKERHUB_TOKEN": {"release"},
+    "DOCKERHUB_DESCRIPTION_TOKEN": {"release-tags"},
+    "DOCKERHUB_USERNAME": {"release", "release-tags"},
+    "ACTIONS_PUSH_TOKEN": {"auto-release"},
+}
+# Both reference forms GitHub accepts (secrets.NAME and secrets['NAME']), case-insensitively,
+# because expression property names are case-insensitive: secrets.dockerhub_token reads the
+# same secret. Matches are upper-cased before the SECRET_ENVIRONMENTS lookup.
+_RELEASE_SECRET_REF = re.compile(r"secrets(?:\.|\[\s*['\"])(DOCKERHUB_\w+|ACTIONS_PUSH_TOKEN)\b", re.IGNORECASE)
+
+
+def job_environment_name(job):
+    """A job's environment name, from either the string form (`environment: release`) or
+    the dict form (`environment: {name: release, ...}`); None when the job names none."""
+    environment = job.get("environment")
+    if isinstance(environment, dict):
+        environment = environment.get("name")
+    return environment if isinstance(environment, str) else None
+
+
+def find_release_secret_jobs(workflow):
+    """{job name: set of release secrets it reads}, for every job whose definition mentions
+    `secrets.DOCKERHUB_*` or `secrets.ACTIONS_PUSH_TOKEN` anywhere (steps, env, with, if).
+    Selected by BEHAVIOUR over the whole job dict, never by job name, so a renamed job or a
+    new step that reads a release secret is covered. `secrets.GITHUB_TOKEN` is not matched."""
+    found = {}
+    for name, job in get_jobs(workflow).items():
+        if not isinstance(job, dict):
+            continue
+        secrets = {name.upper() for name in _RELEASE_SECRET_REF.findall(str(job))}
+        if secrets:
+            found[name] = secrets
+    return found
+
+
+def secret_jobs_declare_their_environment(workflow):
+    """Every job that reads a release secret names an environment allowed to hold it. An
+    unknown DOCKERHUB_* secret fails (it has no environment assigned), and so does a
+    workflow where nothing is selected (the guard would otherwise pass vacuously, for
+    example after every secret reference was renamed out of the selector's reach)."""
+    secret_jobs = find_release_secret_jobs(workflow)
+    if not secret_jobs:
+        return False
+    jobs = get_jobs(workflow)
+    for name, secrets in secret_jobs.items():
+        environment = job_environment_name(jobs[name])
+        for secret in secrets:
+            if environment not in SECRET_ENVIRONMENTS.get(secret, set()):
+                return False
+    return True
+
+
+# --- ci-cd.yml permissions guard (issue #155) ---------------------------------------
+# The only write scopes any ci-cd.yml job may hold, by job: GHCR push needs packages, the
+# Trivy SARIF upload needs security-events. Everything else runs on contents: read.
+CI_CD_WRITE_SCOPE_ALLOWLIST = {
+    "docker-publish": {"packages"},
+    "security-scan": {"security-events"},
+}
+
+
+def ci_cd_permissions_are_least_privilege(workflow):
+    """Top-level permissions are exactly {contents: read}. A job-level block REPLACES the
+    top-level one rather than adding to it, so every job block must restate contents: read,
+    and may add only the write scopes allowlisted for that job. At least one job block must
+    exist, or the allowlist half of this guard checks nothing."""
+    if workflow.get("permissions") != {"contents": "read"}:
+        return False
+    blocks = {
+        name: job["permissions"]
+        for name, job in get_jobs(workflow).items()
+        if isinstance(job, dict) and "permissions" in job
+    }
+    if not blocks:
+        return False
+    for name, permissions in blocks.items():
+        if not isinstance(permissions, dict) or permissions.get("contents") != "read":
+            return False
+        allowed = CI_CD_WRITE_SCOPE_ALLOWLIST.get(name, set())
+        for scope, level in permissions.items():
+            if level == "write" and scope not in allowed:
+                return False
+    return True
+
+
 # ---------------------------------------------------------------------------------
 # Fixtures: the real (compliant) workflow, and mutated (broken) copies used to prove
 # each guard can actually fail. Mutations operate on the raw TEXT (mirroring the
@@ -314,6 +411,7 @@ GUARDS = {
     "invariant_5_success_gate": gated_on_workflow_run_success,
     "invariant_6_sha_assertion_order": sha_assertion_precedes_release,
     "invariant_7_same_repo_push_to_main": gated_on_same_repo_push_to_main,
+    "invariant_8_secret_environment": secret_jobs_declare_their_environment,
 }
 
 # ci-cd.yml (issue #96) has its own registry, kept separate from GUARDS above: the two
@@ -323,6 +421,8 @@ GUARDS = {
 CI_CD_GUARDS = {
     "publish_step_sbom_and_max_provenance": publish_step_has_sbom_and_max_provenance,
     "compose_validation_step_is_strict": compose_validation_step_is_strict,
+    "secret_jobs_declare_environment": secret_jobs_declare_their_environment,
+    "ci_cd_permissions_are_least_privilege": ci_cd_permissions_are_least_privilege,
 }
 
 
@@ -688,3 +788,135 @@ def test_compose_validation_negative_root_file_dropped():
 def test_compose_validation_negative_duplicate_step():
     mutated = mutate(COMPOSE_STEP_TEXT, COMPOSE_STEP_TEXT * 2, source=CI_CD_TEXT)
     assert_only_guard_fails(mutated, "compose_validation_step_is_strict", guards=CI_CD_GUARDS)
+
+
+# --- Release secrets in protected environments, both workflows (issue #155) ---------
+
+
+def test_secret_environment_selector_auto_release_is_non_vacuous():
+    assert find_release_secret_jobs(REAL) == {
+        "auto-release": {"ACTIONS_PUSH_TOKEN"}
+    }, "the auto-release job must read ACTIONS_PUSH_TOKEN, or invariant 8 is vacuous on this workflow"
+
+
+def test_secret_environment_selector_ci_cd_is_non_vacuous():
+    # Two jobs: docker-publish and update-dockerhub-descriptions. secrets.GITHUB_TOKEN (the
+    # GHCR login) must not be selected.
+    selected = find_release_secret_jobs(CI_CD_REAL)
+    assert len(selected) == 2, f"expected the two Docker Hub jobs, selected {selected}"
+    assert all(secret in SECRET_ENVIRONMENTS for secrets in selected.values() for secret in secrets)
+
+
+def test_invariant_8_secret_environment_positive():
+    assert secret_jobs_declare_their_environment(REAL) is True
+    assert secret_jobs_declare_their_environment(CI_CD_REAL) is True
+
+
+def test_secret_environment_accepts_the_dict_form():
+    """`environment: {name: release, url: ...}` is the same declaration as the string form."""
+    mutated = mutate(
+        "    environment: release\n",
+        "    environment:\n      name: release\n      url: https://hub.docker.com\n",
+        source=CI_CD_TEXT,
+    )
+    assert all(guard(mutated) is True for guard in CI_CD_GUARDS.values())
+
+
+def test_secret_environment_rejects_an_empty_selection():
+    """A workflow where no job reads a release secret cannot pass by matching nothing."""
+    assert secret_jobs_declare_their_environment({"jobs": {"build": {"steps": [{"run": "true"}]}}}) is False
+
+
+def test_secret_environment_rejects_an_unknown_dockerhub_secret():
+    mutated = mutate("secrets.DOCKERHUB_TOKEN", "secrets.DOCKERHUB_ADMIN_TOKEN", source=CI_CD_TEXT)
+    assert_only_guard_fails(mutated, "secret_jobs_declare_environment", guards=CI_CD_GUARDS)
+
+
+def test_secret_environment_negative_bracket_form_without_environment():
+    """secrets['NAME'] reads the same secret as secrets.NAME and must still be selected."""
+    text = CI_CD_TEXT.replace("secrets.DOCKERHUB_USERNAME", "secrets['DOCKERHUB_USERNAME']").replace(
+        "secrets.DOCKERHUB_DESCRIPTION_TOKEN", "secrets['DOCKERHUB_DESCRIPTION_TOKEN']"
+    )
+    mutated = mutate("    environment: release-tags\n", "", source=text)
+    assert_only_guard_fails(mutated, "secret_jobs_declare_environment", guards=CI_CD_GUARDS)
+
+
+def test_secret_environment_negative_lower_case_without_environment():
+    """Expression property names are case-insensitive: secrets.dockerhub_token is the same secret."""
+    # Only docker-publish is lower-cased: update-dockerhub-descriptions keeps the selection
+    # non-empty, so the failure must come from docker-publish being selected, not from the
+    # guard's empty-selection rule.
+    anchor = "secrets.DOCKERHUB_USERNAME }}\n          password: ${{ secrets.DOCKERHUB_TOKEN }}"
+    assert CI_CD_TEXT.count(anchor) == 1
+    text = CI_CD_TEXT.replace(anchor, anchor.replace("secrets.DOCKERHUB_", "secrets.dockerhub_"))
+    mutated = mutate("    environment: release\n", "", source=text)
+    assert_only_guard_fails(mutated, "secret_jobs_declare_environment", guards=CI_CD_GUARDS)
+
+
+def test_secret_environment_negative_publish_environment_removed():
+    # Whole line with its indentation: a bare "environment: release\n" leaves the spaces glued
+    # to the next line and the YAML stops parsing. Unique, since the other name is release-tags.
+    mutated = mutate("    environment: release\n", "", source=CI_CD_TEXT)
+    assert_only_guard_fails(mutated, "secret_jobs_declare_environment", guards=CI_CD_GUARDS)
+
+
+def test_secret_environment_negative_descriptions_environment_removed():
+    mutated = mutate("    environment: release-tags\n", "", source=CI_CD_TEXT)
+    assert_only_guard_fails(mutated, "secret_jobs_declare_environment", guards=CI_CD_GUARDS)
+
+
+def test_invariant_8_negative_auto_release_environment_removed():
+    mutated = mutate("    environment: auto-release\n", "")
+    assert_only_guard_fails(mutated, "invariant_8_secret_environment")
+
+
+def test_invariant_8_negative_auto_release_wrong_environment():
+    mutated = mutate("environment: auto-release", "environment: release")
+    assert_only_guard_fails(mutated, "invariant_8_secret_environment")
+
+
+def test_secret_environment_negative_delete_token_in_release():
+    """The delete-capable description token named from the develop-reachable environment."""
+    mutated = mutate("environment: release-tags", "environment: release", source=CI_CD_TEXT)
+    assert_only_guard_fails(mutated, "secret_jobs_declare_environment", guards=CI_CD_GUARDS)
+
+
+# --- ci-cd.yml least-privilege permissions (issue #155) ------------------------------
+
+
+def test_ci_cd_permissions_selector_is_non_vacuous():
+    blocks = [job for job in get_jobs(CI_CD_REAL).values() if isinstance(job, dict) and "permissions" in job]
+    assert blocks, "at least one ci-cd.yml job must declare permissions, or the allowlist checks nothing"
+
+
+def test_ci_cd_permissions_positive():
+    assert ci_cd_permissions_are_least_privilege(CI_CD_REAL) is True
+
+
+def test_ci_cd_permissions_negative_top_level_write_restored():
+    mutated = mutate("permissions:\n  contents: read\n", "permissions:\n  contents: write\n", source=CI_CD_TEXT)
+    assert_only_guard_fails(mutated, "ci_cd_permissions_are_least_privilege", guards=CI_CD_GUARDS)
+
+
+def test_ci_cd_permissions_negative_unlisted_write_scope_added():
+    mutated = mutate(
+        "      contents: read\n      security-events: write\n",
+        "      contents: read\n      security-events: write\n      pull-requests: write\n",
+        source=CI_CD_TEXT,
+    )
+    assert_only_guard_fails(mutated, "ci_cd_permissions_are_least_privilege", guards=CI_CD_GUARDS)
+
+
+def test_ci_cd_permissions_negative_job_block_drops_contents_read():
+    # Job-local anchor: the first "contents: read" in the file is the top-level block.
+    mutated = mutate(
+        "      contents: read\n      packages: write\n",
+        "      packages: write\n",
+        source=CI_CD_TEXT,
+    )
+    assert_only_guard_fails(mutated, "ci_cd_permissions_are_least_privilege", guards=CI_CD_GUARDS)
+
+
+def test_ci_cd_permissions_negative_write_all_shorthand():
+    mutated = mutate("permissions:\n  contents: read\n", "permissions: write-all\n", source=CI_CD_TEXT)
+    assert_only_guard_fails(mutated, "ci_cd_permissions_are_least_privilege", guards=CI_CD_GUARDS)
