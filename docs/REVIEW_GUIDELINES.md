@@ -7,9 +7,11 @@ rule, why it exists, and where it lives. For setup and commands see the Contribu
 CodeRabbit reviews in an advisory role: its status is not a required check and it never blocks a merge.
 
 **Start the review by hand.** CodeRabbit's free open-source plan does not review a repository with
-fewer than 10 stars automatically, so every pull request into `develop` gets `@coderabbitai review`
-as its first comment, posted by whoever opens it (decided 2026-12-03, #160). A pull request without
-that comment gets no CodeRabbit review at all.
+fewer than 10 stars automatically, so whoever opens a pull request into `develop` comments
+`@coderabbitai review` straight after opening it, as their first comment (the CodeRabbit bot may
+have posted a skip notice before it; that is expected) (decided 2026-12-03, #160). Until someone
+asks, the pull request has no CodeRabbit review. A forgotten request can be made at any later point
+with the same comment or the **Trigger review** box in the bot's skip notice.
 
 ## Shared state and concurrency
 
