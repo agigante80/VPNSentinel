@@ -199,6 +199,14 @@ automatically:
 No manual step is needed for a patch release. This makes "merged to main without a release"
 structurally impossible for the patch level.
 
+The lane pushes the tag with `ACTIONS_PUSH_TOKEN`, the maintainer's fine-grained PAT (Contents read
+and write on this repository only, Workflows no access; ADR 0003 records why it is a PAT). The
+secret lives in the protected GitHub Environment `auto-release`, whose deployment policy admits
+branch `main` only, so no other job can read it. The current token has no expiry date, so a
+leaked copy stays valid until it is revoked; if it is ever replaced by one that expires, the lane
+stops tagging on that date and the failure is easy to miss, so rotate it before then
+(`gh secret set ACTIONS_PUSH_TOKEN --env auto-release`).
+
 ### 4. Minor / Major Release (manual tag)
 
 Minor and major bumps are a deliberate decision, so they are still tagged by hand instead of being

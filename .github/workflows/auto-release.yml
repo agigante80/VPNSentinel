@@ -11,7 +11,9 @@
 #
 # Token: uses ACTIONS_PUSH_TOKEN (a PAT) for checkout and gh, so the pushed tag CAN trigger
 # downstream tag-based workflows. The default GITHUB_TOKEN would not: GitHub suppresses
-# workflow triggers for events created with it, so publishing would silently stop.
+# workflow triggers for events created with it, so publishing would silently stop. The PAT
+# lives in the protected environment "auto-release" (deployment policy: branch main), not at
+# repository scope, so no other job can read it (issue #155; the credential choice is ADR 0003).
 #
 # Mechanics live in scripts/release-run.sh (sources scripts/version-lib.sh): recursion guard,
 # unreleased-commits gate, next-patch tag, idempotent tag + release.
@@ -41,6 +43,7 @@ jobs:
     # the tag through the checkout's persisted token.
     if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' }}
     runs-on: ubuntu-latest
+    environment: auto-release
     env:
       VERSION_SOURCE: git
       TAG_GLOB: 'v*'
