@@ -68,7 +68,7 @@ bin/local-env verify
 
 ## 🤝 Contribution Policy
 
-The CodeRabbit app reviews pull requests in an advisory role; its status is not a required check. The rules it applies are in [REVIEW_GUIDELINES.md](REVIEW_GUIDELINES.md).
+The CodeRabbit app reviews pull requests in an advisory role; its status is not a required check. It does not start on its own here (the repository has fewer than 10 stars), so comment `@coderabbitai review` on your pull request to request it. The rules it applies are in [REVIEW_GUIDELINES.md](REVIEW_GUIDELINES.md).
 
 ### Code Standards
 - **Python 3.12+** required

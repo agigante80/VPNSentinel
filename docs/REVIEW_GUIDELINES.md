@@ -6,6 +6,11 @@ rule, why it exists, and where it lives. For setup and commands see the Contribu
 
 CodeRabbit reviews in an advisory role: its status is not a required check and it never blocks a merge.
 
+**Start the review by hand.** CodeRabbit's free open-source plan does not review a repository with
+fewer than 10 stars automatically, so every pull request into `develop` gets `@coderabbitai review`
+as its first comment, posted by whoever opens it (decided 2026-12-03, #160). A pull request without
+that comment gets no CodeRabbit review at all.
+
 ## Shared state and concurrency
 
 - **Read-modify-write on `client_status` happens under `client_status_lock`.** Keepalive handlers,
