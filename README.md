@@ -935,12 +935,16 @@ Contributions are welcome! Please follow these guidelines:
 ### Development Workflow
 
 1. **Fork** the repository
-2. **Create** a feature branch: `git checkout -b feature/my-feature`
+2. **Create** a feature branch from upstream `develop` (a fork may copy only `main`):
+   `git remote add upstream https://github.com/agigante80/VPNSentinel.git`,
+   `git fetch upstream develop`, then `git checkout -b feature/my-feature upstream/develop`
 3. **Make** your changes
 4. **Test** thoroughly: `./tests/run_tests.sh --all`
 5. **Commit** with clear messages
 6. **Push** to your fork
-7. **Submit** a pull request
+7. **Submit** a pull request targeting `develop`
+
+The CodeRabbit app reviews pull requests in an advisory role; its status is not a required check. The rules it applies are in [docs/REVIEW_GUIDELINES.md](docs/REVIEW_GUIDELINES.md).
 
 ### Coding Standards
 

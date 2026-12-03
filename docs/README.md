@@ -68,6 +68,8 @@ bin/local-env verify
 
 ## 🤝 Contribution Policy
 
+The CodeRabbit app reviews pull requests in an advisory role; its status is not a required check. The rules it applies are in [REVIEW_GUIDELINES.md](REVIEW_GUIDELINES.md).
+
 ### Code Standards
 - **Python 3.12+** required
 - **PEP 8** compliance (enforced via flake8)
