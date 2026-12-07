@@ -56,7 +56,7 @@
 # and frequently updated. Pinning avoids an unreviewed base image change landing
 # silently on every rebuild. Provides a ~5MB base image with essential utilities
 # and package manager. Bump this deliberately when a newer stable minor ships.
-FROM alpine:3.24
+FROM alpine:3.25
 
 # -----------------------------------------------------------------------------
 # Build Arguments
